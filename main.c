@@ -25,6 +25,7 @@ void print_help(void) {
     printf("   reset <pins> (or 'r') - Set GPIO pin(s) LOW (0)\n");
     printf("   clock <pins> (or 'c') - Start 0.5s toggle clock on GPIO pin(s)\n");
     printf("   stop [pins]  (or 'o') - Stop clock(s) (all if no pin given)\n");
+    printf("   clear        (or 'z') - Stop clocks, drive LOW, set all pins to INPUT\n");
     printf("   info         (or 'i') - Show active clocks and configured pins\n");
     printf("   help                  - Show this menu\n");
     printf(" ------------------------------------------------------------\n> ");
@@ -36,7 +37,9 @@ static void print_info(void) {
     for (int p = 0; p < NUM_PINS; p++) {
         if (pins[p].configured) {
             any = true;
-            if (pins[p].clock_active) {
+            if (!gpio_get_dir((uint)p)) {
+                printf("   GPIO %-2d : INPUT (level %s)\n", p, gpio_get((uint)p) ? "HIGH (1)" : "LOW (0)");
+            } else if (pins[p].clock_active) {
                 printf("   GPIO %-2d : CLOCK (0.5s, currently %s)\n", p, pins[p].state ? "HIGH" : "LOW");
             } else {
                 printf("   GPIO %-2d : %s\n", p, gpio_get((uint)p) ? "HIGH (1)" : "LOW (0)");
@@ -65,6 +68,19 @@ static void configure_output_pin(int pin) {
     gpio_set_dir((uint)pin, GPIO_OUT);
 }
 
+static void clear_all_pins(void) {
+    for (int p = 0; p < NUM_PINS; p++) {
+        pins[p].clock_active = false;
+        pins[p].state = false;
+        pins[p].configured = false;
+        gpio_init((uint)p);
+        gpio_put((uint)p, 0);
+        gpio_set_dir((uint)p, GPIO_IN);
+        gpio_disable_pulls((uint)p);
+    }
+    printf(" All clocks stopped, outputs set LOW (0), and all GPIOs set to INPUT.\n> ");
+}
+
 void process_command(char *cmd) {
     // Skip leading whitespace
     while (*cmd && isspace((unsigned char)*cmd)) {
@@ -91,6 +107,8 @@ void process_command(char *cmd) {
         strcpy(action, "stop");
     } else if (strcasecmp(action, "i") == 0) {
         strcpy(action, "info");
+    } else if (strcasecmp(action, "z") == 0) {
+        strcpy(action, "clear");
     }
 
     if (strcasecmp(action, "help") == 0) {
@@ -100,6 +118,11 @@ void process_command(char *cmd) {
 
     if (strcasecmp(action, "info") == 0) {
         print_info();
+        return;
+    }
+
+    if (strcasecmp(action, "clear") == 0) {
+        clear_all_pins();
         return;
     }
 
