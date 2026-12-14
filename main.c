@@ -24,6 +24,7 @@ void print_help(void) {
     printf("   set   <pins> (or 's') - Set GPIO pin(s) HIGH (1)\n");
     printf("   reset <pins> (or 'r') - Set GPIO pin(s) LOW (0)\n");
     printf("   clock <pins> (or 'c') - Start 0.5s toggle clock on GPIO pin(s)\n");
+    printf("   read  <pins> (or 'g') - Read and display GPIO pin level(s)\n");
     printf("   stop [pins]  (or 'o') - Stop clock(s) (all if no pin given)\n");
     printf("   clear        (or 'z') - Stop clocks, drive LOW, set all pins to INPUT\n");
     printf("   info         (or 'i') - Show active clocks and configured pins\n");
@@ -68,6 +69,15 @@ static void configure_output_pin(int pin) {
     gpio_set_dir((uint)pin, GPIO_OUT);
 }
 
+static void ensure_input_readable(int pin) {
+    if (!pins[pin].configured) {
+        gpio_init((uint)pin);
+        gpio_set_dir((uint)pin, GPIO_IN);
+        pins[pin].configured = true;
+    }
+    gpio_set_input_enabled((uint)pin, true);
+}
+
 static void clear_all_pins(void) {
     for (int p = 0; p < NUM_PINS; p++) {
         pins[p].clock_active = false;
@@ -103,6 +113,8 @@ void process_command(char *cmd) {
         strcpy(action, "reset");
     } else if (strcasecmp(action, "c") == 0) {
         strcpy(action, "clock");
+    } else if (strcasecmp(action, "g") == 0) {
+        strcpy(action, "read");
     } else if (strcasecmp(action, "o") == 0) {
         strcpy(action, "stop");
     } else if (strcasecmp(action, "i") == 0) {
@@ -170,8 +182,9 @@ void process_command(char *cmd) {
     bool is_set   = (strcasecmp(action, "set") == 0);
     bool is_reset = (strcasecmp(action, "reset") == 0);
     bool is_clock = (strcasecmp(action, "clock") == 0);
+    bool is_read  = (strcasecmp(action, "read") == 0);
 
-    if (!is_set && !is_reset && !is_clock) {
+    if (!is_set && !is_reset && !is_clock && !is_read) {
         printf(" Unknown command: '%s'\n", action);
         print_help();
         return;
@@ -199,24 +212,32 @@ void process_command(char *cmd) {
         }
 
         int p = (int)pin;
-        configure_output_pin(p);
 
-        if (is_set) {
-            stop_clock_on_pin(p);
-            pins[p].state = true;
-            gpio_put((uint)p, 1);
-            printf(" GPIO %d set HIGH (1).\n", p);
-        } else if (is_reset) {
-            stop_clock_on_pin(p);
-            pins[p].state = false;
-            gpio_put((uint)p, 0);
-            printf(" GPIO %d set LOW (0).\n", p);
-        } else if (is_clock) {
-            pins[p].clock_active = true;
-            pins[p].state = false;
-            gpio_put((uint)p, 0);
-            pins[p].next_toggle = delayed_by_ms(get_absolute_time(), 500);
-            printf(" Started 0.5s clock pulse on GPIO %d.\n", p);
+        if (is_read) {
+            ensure_input_readable(p);
+            int val = gpio_get((uint)p) ? 1 : 0;
+            const char *dir = gpio_get_dir((uint)p) ? "OUT" : "IN";
+            printf(" GPIO %d (%s) = %d (%s)\n", p, dir, val, val ? "HIGH" : "LOW");
+        } else {
+            configure_output_pin(p);
+
+            if (is_set) {
+                stop_clock_on_pin(p);
+                pins[p].state = true;
+                gpio_put((uint)p, 1);
+                printf(" GPIO %d set HIGH (1).\n", p);
+            } else if (is_reset) {
+                stop_clock_on_pin(p);
+                pins[p].state = false;
+                gpio_put((uint)p, 0);
+                printf(" GPIO %d set LOW (0).\n", p);
+            } else if (is_clock) {
+                pins[p].clock_active = true;
+                pins[p].state = false;
+                gpio_put((uint)p, 0);
+                pins[p].next_toggle = delayed_by_ms(get_absolute_time(), 500);
+                printf(" Started 0.5s clock pulse on GPIO %d.\n", p);
+            }
         }
 
         cmd = endptr;
